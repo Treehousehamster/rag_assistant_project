@@ -1,0 +1,10 @@
+streamlit
+chromadb
+requests
+pydantic>=2.0
+python-dotenv
+pdfplumber
+python-docx
+beautifulsoup4
+sentence-transformers
+openai
