@@ -90,9 +90,13 @@ def build_from_chunks(
         persist_directory: Optional[Path] = None,
         collection_name: Optional[str] = None,
         clear_existing: bool = True,
+        use_hnsw: bool = True,  # 新增参数控制是否启用 HNSW
+        hnsw_m: int = 16,  # HNSW 参数：每个节点的最大连接数
+        ef_construction: int = 200,  # HNSW 参数：索引构建时的搜索范围
 ) -> Path:
     """
     从 chunks.json 读取分块，用 bge-small-zh-v1.5 向量化后写入 ChromaDB 并持久化。
+    支持 HNSW 近似最近邻搜索以提升检索速度。
     若 clear_existing 为 True，会先删除同名 collection 再写入（全量重建）。
     返回持久化目录路径。
     """
@@ -120,7 +124,6 @@ def build_from_chunks(
     metadatas = []
     for c in chunks:
         meta = c.get("metadata", {})
-        # ChromaDB 的 metadata 值只支持 str | int | float | bool
         metadatas.append({
             k: (v if isinstance(v, (str, int, float, bool)) else str(v))
             for k, v in meta.items()
@@ -130,14 +133,32 @@ def build_from_chunks(
     embeddings = _embed_texts(model, documents)
 
     client = chromadb.PersistentClient(path=str(persist_directory))
+
     if clear_existing:
         try:
             client.delete_collection(name=collection_name)
         except Exception:
             pass
-    coll = client.get_or_create_collection(name=collection_name, metadata={"description": "politics_rag"})
 
-    # 分批 add，避免单次请求过大（ChromaDB 无强制限制，按 100 一批较稳）
+    # 配置索引参数
+    collection_metadata = {"description": "politics_rag"}
+
+    if use_hnsw:
+        # 启用 HNSW 索引
+        collection_metadata.update({
+            "hnsw:space": "cosine",  # 距离度量，可选 "l2", "ip", "cosine"
+            "hnsw:construction_ef": ef_construction,
+            "hnsw:M": hnsw_m,
+        })
+        logger.info(f"启用 HNSW 索引: M={hnsw_m}, ef_construction={ef_construction}")
+
+    # 创建 collection 时传入元数据配置
+    coll = client.get_or_create_collection(
+        name=collection_name,
+        metadata=collection_metadata
+    )
+
+    # 分批 add
     batch_size = 100
     for i in range(0, len(ids), batch_size):
         end = min(i + batch_size, len(ids))
@@ -147,7 +168,10 @@ def build_from_chunks(
             documents=documents[i:end],
             metadatas=metadatas[i:end],
         )
-    logger.info("已写入 ChromaDB: %s，collection=%s", persist_directory, collection_name)
+
+    logger.info("已写入 ChromaDB: %s，collection=%s，使用索引: %s",
+                persist_directory, collection_name,
+                "HNSW" if use_hnsw else "默认")
     return persist_directory
 
 

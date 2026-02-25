@@ -1,10 +1,12 @@
 streamlit
 chromadb
 requests
-pydantic>=2.0
+pydantic
 python-dotenv
 pdfplumber
 python-docx
 beautifulsoup4
 sentence-transformers
 openai
+pyyaml
+pandas
